@@ -1,0 +1,109 @@
+// =====================================================================
+// File: prisma/schema.prisma
+// EN: The Prisma SCHEMA describes our database tables as "models".
+//     Workflow: Define (this file) → Migrate (create the table)
+//               → Generate (create the TypeScript client) → Query.
+// AR: مخطط Prisma يصف جداول قاعدة البيانات على شكل "نماذج" (models).
+//     خطوات العمل: نعرّف (هذا الملف) ← ننفذ الترحيل (ننشئ الجدول)
+//                  ← نولّد (نُنشئ عميل TypeScript) ← نستعلم.
+// =====================================================================
+
+// EN: GENERATOR: creates the type-safe Prisma Client in src/generated/prisma.
+// AR: المولّد: يُنشئ عميل Prisma الآمن من ناحية الأنواع داخل src/generated/prisma.
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+// EN: DATASOURCE: which database we use. The connection URL is in
+//     prisma.config.ts (read from .env), never written here.
+// AR: مصدر البيانات: أي قاعدة بيانات نستخدم. رابط الاتصال موجود في
+//     prisma.config.ts (يُقرأ من .env)، ولا يُكتب هنا أبداً.
+datasource db {
+  provider = "postgresql"
+}
+
+// EN: One MODEL = one TABLE. Same fields as the API's Book, so the
+//     API contract doesn't change.
+// AR: نموذج واحد = جدول واحد. نفس حقول الكتاب في الـ API، حتى لا
+//     يتغير عقد الـ API.
+model Book {
+  // EN: @id = PRIMARY KEY. @default(uuid()) = Prisma creates a UUID string,
+  //     exactly like randomUUID() did before (the id stays a string).
+  // AR: ‏@id = المفتاح الأساسي. ‏@default(uuid()) = Prisma يُنشئ نص UUID،
+  //     تماماً مثل randomUUID() سابقاً (المعرّف يبقى نصاً).
+  id        String   @id @default(uuid())
+
+  // EN: Required text columns (NOT NULL). Zod still checks they aren't blank.
+  // AR: أعمدة نصية إجبارية (NOT NULL). و Zod ما زال يتحقق أنها غير فارغة.
+  title     String
+  author    String
+  genre     String
+
+  // EN: @default(true) = available unless told otherwise.
+  // AR: ‏@default(true) = متاح ما لم يُحدد غير ذلك.
+  available Boolean  @default(true)
+
+  // EN: Timestamps for ordering and history. Not sent in API responses.
+  // AR: أوقات للترتيب والسجل. لا تُرسل في ردود الـ API.
+  createdAt DateTime @default(now()) @map("created_at")
+  // EN: @updatedAt = Prisma sets the time automatically on every update.
+  // AR: ‏@updatedAt = Prisma يضع الوقت تلقائياً عند كل تحديث.
+  updatedAt DateTime @updatedAt      @map("updated_at")
+
+  // EN: @@map = the real table name in PostgreSQL is "books" (lowercase, plural).
+  // AR: ‏@@map = اسم الجدول الحقيقي في PostgreSQL هو "books" (أحرف صغيرة وجمع).
+  @@map("books")
+}
+
+// =====================================================================
+// Session 7: Authentication & Authorization
+// =====================================================================
+
+// EN: The two roles of the library. An ENUM = a column that only accepts
+//     these exact values; PostgreSQL itself rejects anything else.
+// AR: الدوران في المكتبة. الـ ENUM = عمود لا يقبل إلا هذه القيم بالضبط،
+//     و PostgreSQL نفسه يرفض أي قيمة أخرى.
+enum Role {
+  USER
+  ADMIN
+}
+
+// EN: A library user. We store a bcrypt HASH of the password, never the password.
+// AR: مستخدم المكتبة. نخزّن بصمة bcrypt لكلمة المرور، وليس كلمة المرور أبداً.
+model User {
+  id            String         @id @default(uuid())
+  // EN: @unique = a unique index: two accounts can't share one email,
+  //     even if two requests arrive at the same moment.
+  // AR: ‏@unique = فهرس فريد: لا يمكن لحسابين نفس البريد، حتى لو وصل طلبان في نفس اللحظة.
+  email         String         @unique
+  name          String
+  passwordHash  String         @map("password_hash")
+  // EN: Everyone registers as USER. ADMIN is given only by the seed or the database.
+  // AR: الجميع يسجّل كـ USER. صلاحية ADMIN تُعطى فقط من الـ seed أو من قاعدة البيانات.
+  role          Role           @default(USER)
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt      @map("updated_at")
+  refreshTokens RefreshToken[]
+
+  @@map("users")
+}
+
+// EN: One row per login session (per device). We store only the SHA-256 hash
+//     of the refresh token. revokedAt != null means the session has ended.
+// AR: صف لكل جلسة دخول (لكل جهاز). نخزّن فقط بصمة SHA-256 للـ refresh token.
+//     ‏revokedAt غير فارغ يعني أن الجلسة انتهت.
+model RefreshToken {
+  id        String    @id @default(uuid())
+  tokenHash String    @unique @map("token_hash")
+  userId    String    @map("user_id")
+  // EN: onDelete: Cascade = deleting a user deletes their sessions.
+  // AR: ‏onDelete: Cascade = حذف المستخدم يحذف جلساته.
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
